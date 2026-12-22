@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { evaluarSql, idsDependenciaValidos } from "@/lib/sql-guard";
 
 export const runtime = "nodejs";
 
@@ -30,17 +31,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Opcional: puedes agregar más validaciones aquí
-    // Por ejemplo, solo permitir SELECT:
-    // if (!sqlQuery.trim().toUpperCase().startsWith("SELECT")) {
-    //   return NextResponse.json(
-    //     { error: "Only SELECT queries are allowed" },
-    //     { status: 403 }
-    //   );
-    // }
-
     const dependenceId = searchParams.get("dependence_id") || undefined;
-    const results = await query(sqlQuery, [], dependenceId);
+    if (!idsDependenciaValidos(dependenceId)) {
+      return NextResponse.json({ error: "dependence_id inválido" }, { status: 400 });
+    }
+    // GET es solo lectura: nunca escribe, aunque el SQL sea una de las escrituras permitidas por POST.
+    const veredicto = evaluarSql(sqlQuery, false);
+    if (!veredicto.ok) {
+      return NextResponse.json({ error: "SQL no permitido", details: veredicto.motivo }, { status: 403 });
+    }
+    const results = await query(sqlQuery, [], dependenceId, { soloLectura: true });
 
     return NextResponse.json(results);
   } catch (error) {
@@ -74,20 +74,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Opcional: puedes agregar más validaciones aquí
-    // Por ejemplo, solo permitir SELECT:
-    // if (!sql.trim().toUpperCase().startsWith("SELECT")) {
-    //   return NextResponse.json(
-    //     { error: "Only SELECT queries are allowed" },
-    //     { status: 403 }
-    //   );
-    // }
-
-    const results = await query(
-      sql,
-      Array.isArray(params) ? params : [],
-      typeof dependenceId === "string" ? dependenceId : undefined,
-    );
+    const depId = typeof dependenceId === "string" ? dependenceId : undefined;
+    if (!idsDependenciaValidos(depId)) {
+      return NextResponse.json({ error: "dependence_id inválido" }, { status: 400 });
+    }
+    const veredicto = evaluarSql(sql, true);
+    if (!veredicto.ok) {
+      return NextResponse.json({ error: "SQL no permitido", details: veredicto.motivo }, { status: 403 });
+    }
+    const results = await query(sql, Array.isArray(params) ? params : [], depId, {
+      soloLectura: veredicto.modo === "lectura",
+    });
 
     return NextResponse.json({
       success: true,
