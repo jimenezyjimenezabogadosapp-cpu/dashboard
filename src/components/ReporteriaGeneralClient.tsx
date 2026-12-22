@@ -455,7 +455,7 @@ export default function ReporteriaGeneralClient() {
                         FROM alert_tbl a INNER JOIN client_tbl c ON a.client_id = c.id 
                         WHERE ${whereClauseC}
                         GROUP BY 1 
-                        ORDER BY CASE label WHEN 'Bajo' THEN 1 WHEN 'Medio' THEN 2 WHEN 'Alto' THEN 3 END ASC
+                        ORDER BY MIN(CASE WHEN a.level IN ('1', '2') THEN 3 WHEN a.level = '3' THEN 2 ELSE 1 END) ASC
                     `;
                 } else {
                     // PERSPECTIVA USER (PERSONAL)
@@ -486,7 +486,7 @@ export default function ReporteriaGeneralClient() {
                         FROM alert_tbl a INNER JOIN client_tbl c ON a.client_id = c.id 
                         WHERE ${whereClauseC} 
                         GROUP BY 1
-                        ORDER BY CASE label WHEN 'Bajo' THEN 1 WHEN 'Medio' THEN 2 WHEN 'Alto' THEN 3 END ASC
+                        ORDER BY MIN(CASE WHEN a.level IN ('1', '2') THEN 3 WHEN a.level = '3' THEN 2 ELSE 1 END) ASC
                     `;
                 }
 
