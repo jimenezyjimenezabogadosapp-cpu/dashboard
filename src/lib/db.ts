@@ -33,12 +33,30 @@ async function runInSchema<T = any>(
   schema: string,
   sql: string,
   params: any[],
+  soloLectura = false,
 ): Promise<T[]> {
+  // Las comillas dobles del nombre se duplican para que un valor raro no pueda salirse del identificador.
+  const esquema = schema.replace(/"/g, '""');
+  if (soloLectura) {
+    // Lectura: transacción de solo lectura con tope de tiempo. Aunque alguien lograra colar una escritura en el texto,
+    // Postgres la rechaza. SET LOCAL se deshace solo al terminar la transacción.
+    await client.query("BEGIN READ ONLY");
+    try {
+      await client.query("SET LOCAL statement_timeout = '30s'");
+      await client.query(`SET LOCAL search_path TO "${esquema}", core, data, public`);
+      const { rows } = await client.query(toPgPlaceholders(sql), params);
+      await client.query("COMMIT");
+      return rows as T[];
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+  }
   // "core" y "data" siempre en el search_path: dependence_tbl, risk_data_tbl,
   // risk_action_tbl, training_tbl (core) y paises_tbl/ciudades_tbl (data)
   // no son por tenant, y varias queries del dashboard hacen JOIN entre
   // tablas de tenant y de core/data.
-  await client.query(`SET search_path TO "${schema}", core, data, public`);
+  await client.query(`SET search_path TO "${esquema}", core, data, public`);
   const { rows } = await client.query(toPgPlaceholders(sql), params);
   return rows as T[];
 }
@@ -80,7 +98,9 @@ export async function query<T = any>(
   sql: string,
   params: any[] = [],
   dependenceId?: string,
+  opciones: { soloLectura?: boolean } = {},
 ): Promise<T[]> {
+  const soloLectura = opciones.soloLectura ?? false;
   try {
     // dependenceId puede venir como un solo uuid o varios separados por
     // coma (el dashboard usa esto para agrupar dependencias con el mismo
@@ -97,6 +117,7 @@ export async function query<T = any>(
           schemaNameForDependence(depIds[0]),
           sql,
           params,
+          soloLectura,
         );
       } finally {
         client.release();
@@ -106,7 +127,7 @@ export async function query<T = any>(
     if (depIds.length === 0 && !TENANT_SCOPED_TABLES.test(sql)) {
       const client = await getPool().connect();
       try {
-        return await runInSchema<T>(client, "core", sql, params);
+        return await runInSchema<T>(client, "core", sql, params, soloLectura);
       } finally {
         client.release();
       }
@@ -127,6 +148,7 @@ export async function query<T = any>(
           tenant.schema_name,
           sql,
           params,
+          soloLectura,
         );
         results.push(...rows);
       } catch (error) {
