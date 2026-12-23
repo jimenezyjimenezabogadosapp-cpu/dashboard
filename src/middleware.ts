@@ -10,7 +10,11 @@ export function middleware(request: NextRequest) {
     const expectedKey =
       process.env.DASHBOARD_USER_KEY ?? "019bdbff-d27c-7583-b76f-80edd5ae064e";
 
-    if (providedKey !== expectedKey) {
+    // Con cookie de sesión deja pasar: /api/sql la valida de verdad (firma, vencimiento y usuario).
+    const hasSession = request.cookies.has("lex_dash");
+    const keyOk = process.env.DASHBOARD_REQUIRE_SESSION !== "true" && providedKey === expectedKey;
+
+    if (!hasSession && !keyOk) {
       // Si es una ruta API, retornar error JSON en lugar de redirigir
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
