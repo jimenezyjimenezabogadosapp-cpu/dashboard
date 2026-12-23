@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { evaluarSql, idsDependenciaValidos } from "@/lib/sql-guard";
+import { SESSION_COOKIE, SessionUser, scopeDependence, sessionRequired, sessionUser } from "@/lib/session";
 
 export const runtime = "nodejs";
+
+/** Sesión del usuario (cookie). La clave x-user-key solo vale mientras no se exija sesión. */
+async function authenticate(request: NextRequest): Promise<{ user: SessionUser | null } | null> {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const user = token ? await sessionUser(token) : null;
+  if (user) return { user };
+  if (sessionRequired()) return null;
+  const expectedKey =
+    process.env.DASHBOARD_USER_KEY ?? "019bdbff-d27c-7583-b76f-80edd5ae064e";
+  return request.nextUrl.searchParams.get("x-user-key") === expectedKey ? { user: null } : null;
+}
 
 /**
  * Endpoint para ejecutar SQL con autenticación por query param x-user-key
@@ -11,13 +23,9 @@ export const runtime = "nodejs";
  * Body: { sql: string, params?: any[] }
  */
 export async function GET(request: NextRequest) {
-  // Validar autenticación por query param
   const { searchParams } = new URL(request.url);
-  const providedKey = searchParams.get("x-user-key");
-  const expectedKey =
-    process.env.DASHBOARD_USER_KEY ?? "019bdbff-d27c-7583-b76f-80edd5ae064e";
-
-  if (providedKey !== expectedKey) {
+  const auth = await authenticate(request);
+  if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -40,7 +48,11 @@ export async function GET(request: NextRequest) {
     if (!veredicto.ok) {
       return NextResponse.json({ error: "SQL no permitido", details: veredicto.motivo }, { status: 403 });
     }
-    const results = await query(sqlQuery, [], dependenceId, { soloLectura: true });
+    const scope = auth.user ? scopeDependence(auth.user, dependenceId) : { id: dependenceId };
+    if (!scope) {
+      return NextResponse.json({ error: "Sin dependencia" }, { status: 403 });
+    }
+    const results = await query(sqlQuery, [], scope.id, { soloLectura: true });
 
     return NextResponse.json(results);
   } catch (error) {
@@ -53,13 +65,9 @@ export async function GET(request: NextRequest) {
   }
 }
 export async function POST(request: NextRequest) {
-  // Validar autenticación por query param
   const { searchParams } = new URL(request.url);
-  const providedKey = searchParams.get("x-user-key");
-  const expectedKey =
-    process.env.DASHBOARD_USER_KEY ?? "019bdbff-d27c-7583-b76f-80edd5ae064e";
-
-  if (providedKey !== expectedKey) {
+  const auth = await authenticate(request);
+  if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -82,7 +90,11 @@ export async function POST(request: NextRequest) {
     if (!veredicto.ok) {
       return NextResponse.json({ error: "SQL no permitido", details: veredicto.motivo }, { status: 403 });
     }
-    const results = await query(sql, Array.isArray(params) ? params : [], depId, {
+    const scope = auth.user ? scopeDependence(auth.user, depId) : { id: depId };
+    if (!scope) {
+      return NextResponse.json({ error: "Sin dependencia" }, { status: 403 });
+    }
+    const results = await query(sql, Array.isArray(params) ? params : [], scope.id, {
       soloLectura: veredicto.modo === "lectura",
     });
 
