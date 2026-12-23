@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, sessionUser, verifyToken } from "@/lib/session";
+import { SESSION_COOKIE, motivoRechazo, sessionUser, verifyToken } from "@/lib/session";
 
 export const runtime = "nodejs";
 
@@ -26,8 +26,12 @@ export async function POST(request: NextRequest) {
       path: "/",
       expires: new Date(data.exp * 1000),
     });
-  } else {
-    response.cookies.delete(SESSION_COOKIE);
+    return response;
   }
-  return response;
+
+  const motivo = motivoRechazo(token);
+  console.warn(`Sesión del dashboard rechazada: ${motivo}`);
+  const rechazo = NextResponse.json({ error: "Sesión rechazada", motivo }, { status: 401 });
+  rechazo.cookies.delete(SESSION_COOKIE);
+  return rechazo;
 }
