@@ -39,6 +39,20 @@ export function verifyToken(token: string): { sub: string; exp: number } | null 
   }
 }
 
+/** Por qué no se pudo abrir la sesión, sin revelar datos: sirve para saber qué corregir en el despliegue. */
+export function motivoRechazo(token: string): string {
+  if (!process.env.JWT_KEY) return "Falta la variable JWT_KEY en el dashboard";
+  if (!token) return "No llegó el token (vuelve a iniciar sesión)";
+  if (verifyToken(token)) return "El token es válido, pero el usuario no existe o está inactivo en la base de este dashboard";
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    if (exp * 1000 <= Date.now()) return "El token está vencido (vuelve a iniciar sesión)";
+  } catch {
+    return "El token no tiene el formato esperado";
+  }
+  return "La firma no coincide: JWT_KEY del dashboard es distinta a la del API";
+}
+
 export async function sessionUser(token: string): Promise<SessionUser | null> {
   const data = verifyToken(token);
   if (!data) return null;
